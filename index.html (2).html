@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>岡山県 市町村間 交通比較シミュレーター（完全版）</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+  <style>
+    body { font-family: system-ui, sans-serif; padding: 20px; max-width: 1100px; margin: auto; }
+    h1 { font-size: 1.6rem; }
+    label { display: block; margin-top: 12px; }
+    select, input, button { font-size: 1rem; padding: 6px; margin-top: 6px; }
+    table { border-collapse: collapse; width: 100%; margin-top: 12px; }
+    th, td { border: 1px solid #ccc; padding: 8px; text-align: left; }
+    #map { height: 400px; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <h1>岡山県 市町村間 交通比較シミュレーター（完全版）</h1>
+  <label>出発地
+    <select id="fromSelect"></select>
+  </label>
+  <div style="margin-top: 10px">
+    <button id="calcBtn">計算する</button>
+  </div>
+  <div id="map"></div>
+  <div id="results"></div>
+
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <script>
+    const places = [
+      { name: '岡山市', lat: 34.6618, lng: 133.935 },
+      { name: '倉敷市', lat: 34.5850, lng: 133.7683 },
+      { name: '津山市', lat: 35.0722, lng: 134.0044 },
+      { name: '玉野市', lat: 34.4561, lng: 134.1833 },
+      { name: '笠岡市', lat: 34.5722, lng: 133.5722 },
+      { name: '井原市', lat: 34.6100, lng: 133.3325 },
+      { name: '総社市', lat: 34.6300, lng: 133.7322 },
+      { name: '高梁市', lat: 34.7394, lng: 133.6719 },
+      { name: '新見市', lat: 35.0631, lng: 133.2286 },
+      { name: '備前市', lat: 34.7472, lng: 134.1644 },
+      { name: '美作市', lat: 35.0306, lng: 134.0361 },
+      { name: '真庭市', lat: 35.0503, lng: 133.5492 },
+      { name: '浅口市', lat: 34.5072, lng: 133.5344 },
+      { name: '和気町', lat: 34.7169, lng: 134.1731 },
+      { name: '早島町', lat: 34.5286, lng: 133.7694 },
+      { name: '瀬戸内市', lat: 34.4586, lng: 133.8961 },
+      { name: '赤磐市', lat: 34.7333, lng: 134.0167 },
+      { name: '吉備中央町', lat: 34.7500, lng: 133.7000 },
+      { name: '矢掛町', lat: 34.5833, lng: 133.6167 },
+      { name: '里庄町', lat: 34.5667, lng: 133.6167 },
+      { name: '勝央町', lat: 35.0333, lng: 133.7000 },
+      { name: '奈義町', lat: 35.1000, lng: 133.7000 },
+      { name: '西粟倉村', lat: 35.1000, lng: 134.0000 },
+      { name: '久米南町', lat: 35.1000, lng: 133.8000 },
+      { name: '美咲町', lat: 35.1000, lng: 133.8000 },
+      { name: '新庄村', lat: 35.1000, lng: 133.5500 }
+    ];
+
+    const modes = {
+      '自動車': { speed_kmph: 50, cost_per_km: 30, co2_per_km: 0.192 },
+      '電車': { speed_kmph: 60, cost_per_km: 10, co2_per_km: 0.05 },
+      'バス': { speed_kmph: 40, cost_per_km: 6, co2_per_km: 0.08 },
+      '自転車': { speed_kmph: 15, cost_per_km: 0, co2_per_km: 0 },
+      '徒歩': { speed_kmph: 5, cost_per_km: 0, co2_per_km: 0 }
+    };
+
+    function deg2rad(d) { return d * Math.PI / 180; }
+
+    function haversine(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = deg2rad(lat2 - lat1);
+      const dLon = deg2rad(lon2 - lon1);
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(deg2rad(lat1)) * Math.cos(deg2rad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function formatNum(x, dec = 2) {
+      return Number(x).toLocaleString(undefined, { minimumFractionDigits: dec, maximumFractionDigits: dec });
+    }
+
+    const fromSel = document.getElementById('fromSelect');
+    places.forEach((p, i) => {
+      const o = document.createElement('option');
+      o.value = i;
+      o.textContent = p.name;
+      fromSel.appendChild(o);
+    });
+
+    const map = L.map('map').setView([34.65, 133.8], 9);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+
+    let markers = [];
+    const resultsDiv = document.getElementById('results');
+
+    document.getElementById('calcBtn').addEventListener('click', () => {
+      const from = places[Number(fromSel.value)];
+      if (!from) { alert('出発地を選んでください'); return; }
+      markers.forEach(m => map.removeLayer(m));
+      markers = [L.marker([from.lat, from.lng]).addTo(map).bindPopup('出発: ' + from.name).openPopup()];
+      map.setView([from.lat, from.lng], 9);
+
+      let html = '';
+      places.forEach(to => {
+        if (to.name === from.name) return;
+        const distance = haversine(from.lat, from.lng, to.lat, to.lng);
+        html += '<h3>' + to.name + '</h3>';
+        html += '<table><thead><tr><th>交通手段</th><th>距離(km)</th><th>所要時間</th><th>費用(円)</th><th>CO₂(kg)</th></tr></thead><tbody>';
+        for (const [name, params] of Object.entries(modes)) {
+          const timeMin = distance / params.speed_kmph * 60;
+          const cost = distance * params.cost_per_km;
+          const co2 = distance * params.co2_per_km;
+          html += `<tr><td>${name}</td><td>${formatNum(distance, 2)}</td><td>${Math.floor(timeMin)}分 (${formatNum(timeMin / 60, 2)}時間)</td><td>${formatNum(cost, 0)}</td><td>${formatNum(co2, 2)}</td></tr>`;
+        }
+        html += '</tbody></table>';
+      });
+      resultsDiv.innerHTML = html;
+    });
+  </script>
+</body>
+</html>
